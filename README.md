@@ -1,6 +1,10 @@
 # InterviewMirror AI
 
-The **Option1 Complete interface** is the canonical frontend for this project.
+A multilingual voice interview coach with a React frontend, a FastAPI backend,
+Gnani Prisma speech recognition, and Gnani Timbre speech synthesis. It supports
+English, Hindi, and Telugu, saves interview sessions in SQLite, and provides
+transcript-based practice feedback. An experimental LiveKit path is also available.
+
 Open the landing page at `http://127.0.0.1:8082/`, then choose **Start practising**
 to enter the integrated real-time interview. The backend root redirects to this
 frontend. The former standalone `static/` page is no longer served as an app.
@@ -8,6 +12,8 @@ frontend. The former standalone `static/` page is no longer served as an app.
 Start the full local experience from the repository root:
 
 ```powershell
+Copy-Item .env.example .env
+# Add GNANI_API_KEY to your local .env for speech features.
 docker compose up --build
 ```
 
@@ -41,7 +47,7 @@ See [three-report reconciliation](docs/REPORT_RECONCILIATION.md) for findings ve
 
 **Backend development:** use Python 3.13 and install `requirements-dev.txt`. For a frontend-connected local app, use Docker Compose above or follow the two-process instructions in [frontend/README.md](frontend/README.md). Set `GNANI_API_KEY` **only in your local `.env`** to test real STT/TTS. The default enhancement is **off**, with experimental spectral and optional DeepFilterNet3 choices. The UI asks for consent before forwarding recordings to Gnani.
 
-**Production disclaimer:** user accounts, Argon2 password hashes, bearer authentication and SQLite persistence are now implemented and tested. Expert-calibrated scores, live real-provider benchmarking and public deployment controls are still outstanding; see the security runbook.
+**Deployment status:** user accounts, Argon2 password hashes, bearer authentication and SQLite persistence are now implemented and tested. Expert-calibrated scores, live real-provider benchmarking and public deployment controls are still outstanding; see the security runbook.
 
 With the available Gnani STT/TTS key, follow the [STT/TTS-only delivery plan](docs/GNANI_STT_TTS_ONLY_PLAN.md). The live app's numeric feedback is an uncalibrated text-based practice rubric. The Gnani Evon semantic A/B/C experiment is separate and awaits actual Evon access.
 
@@ -56,16 +62,27 @@ Opt in to [native llama.cpp KV prefix caching](docs/KV_CACHE.md) for bounded, se
 ## Current authenticated storage and noise benchmarking
 
 - [Authentication and durable SQLite](docs/AUTH_AND_STORAGE.md) — set `IM_AUTH_REQUIRED=true`, configure a random `IM_JWT_SECRET`, and use the signup form. With `IM_ENV=production`, invalid auth configuration fails closed.
-- [Independent noise quality measurements](docs/NOISE_SEPARATE_EVALUATION.md) — 4 synthetic, paired audio fixtures and reproducible signal quality evaluation. Real Gnani ASR WER has not been measured.
+- [Independent noise quality measurements](docs/NOISE_SEPARATE_EVALUATION.md) — 4 synthetic, paired audio fixtures and reproducible signal quality evaluation. ASR WER for these noise-processing comparisons has not been measured. The separate raw-speech Hindi/Telugu ASR check is linked above.
 - [Expert scoring reference datasets](docs/EXPERT_LABEL_RESOURCES.md) — SemEval labelled short answers and interview question/rubric resources, not direct expert interview scores.
 - **Verification:** install backend test requirements with `python -m pip install -r requirements-dev.txt` and run `python -m pytest -q`. In `frontend/`, run `npm ci`, `npm test`, `npm run lint`, and `npm run build`. Automated checks do not validate real microphones, speakers, or provider access. See [the realtime integration report](docs/CLEARVIEW_REALTIME_INTEGRATION_2026-11-15.md) for the last recorded probe and its limits. A configured key is not proof of provider access.
 - Keep `.env`, `.data`, WAV files and sensitive reports out of public GitHub commits.
 
 ---
 
-## Earlier build history and notes
+## Optional per-answer noise comparison
 
-# InterviewMirror AI — Submission Preparation Build
+The ClearView interview setup now offers an **off-by-default** experimental spectral-filter comparison. When enabled, the server holds up to 30 seconds of current-turn PCM in memory. After the raw streaming transcript is complete, the server sends one additional spectrally filtered WAV to Gnani Prisma v2.5/v3.0 and shows the two transcripts plus filter/provider timings. The raw streaming result remains the answer used by the rubric. The extra request can cost credits and adds turn-finalization delay; audio is not written to disk or SQLite. Agreement is not accuracy. See the user-facing disclosure in the format step and [noise evaluation notes](docs/NOISE_SEPARATE_EVALUATION.md).
+
+This mode is meant to collect exploratory comparisons. Meaningful validation still needs consented natural speech and independent reference transcripts; do not use the earlier synthetic probe to select a denoiser.
+
+<details>
+<summary>Earlier build history and setup notes (superseded)</summary>
+
+These notes describe earlier source archives. Use the current setup and verification
+instructions above for this checkout. Historical test counts and provider-access
+limitations apply to those earlier archives.
+
+## InterviewMirror AI — Submission Preparation Build
 
 **A GitHub-ready, offline-tested English/Telugu technical interview practice demo.**
 
@@ -123,9 +140,9 @@ If PowerShell says `QUICKSTART_WINDOWS.ps1` does not exist, you're in the wrong 
 | `POST /api/speak` | Real Timbre TTS; key required |
 | `/api/sessions/...` | Compatibility routes for known older route names, not a guaranteed UI drop-in |
 
-## Current limitations
+## Limitations of the earlier source archive
 
-- Gnani API key and credits were not available during implementation. No real-provider success is claimed.
+- That archive was implemented without Gnani API key access or credits. Current live-provider checks are linked above.
 - Original Windows `app/main.py` UI wasn't supplied; this release uses the separately tested unified interface.
 - Browser microphone capture must be manually checked in Chrome/Edge on localhost. This environment could run a simulated browser interaction, but administrator restrictions blocked testing actual local-host microphone permission.
 - Score = evidence-linked **practice heuristic**, not fact-checked technical correctness, pronunciation measurement, or a hiring recommendation.
@@ -137,10 +154,4 @@ Implementation rationale: **[AUDIO_PREFLIGHT_AND_DESIGN.md](AUDIO_PREFLIGHT_AND_
 
 Read **[PUBLISH_TO_GITHUB.md](PUBLISH_TO_GITHUB.md)** for safe GitHub creation, staging checks, and push commands. See **[PROJECT_STATUS.md](PROJECT_STATUS.md)** for a truthful inventory of what is and is not verified. The repository excludes `.env`, audio recordings, local databases, and caches.
 
-
-
-## Realtime comparison feature (15 Nov 2026)
-
-The ClearView interview setup now offers an **off-by-default** experimental spectral-filter comparison. When enabled, the server holds up to 30 seconds of current-turn PCM in memory. After the raw streaming transcript is complete, the server sends one additional spectrally filtered WAV to Gnani Prisma v2.5/v3.0 and shows the two transcripts plus filter/provider timings. The raw streaming result remains the answer used by the rubric. The extra request can cost credits and adds turn-finalization delay; audio is not written to disk or SQLite. Agreement is not accuracy. See the user-facing disclosure in the format step and [noise evaluation notes](docs/NOISE_SEPARATE_EVALUATION.md).
-
-This mode is meant to collect exploratory comparisons. Meaningful validation still needs consented natural speech and independent reference transcripts; do not use the earlier synthetic probe to select a denoiser.
+</details>
