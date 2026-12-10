@@ -136,8 +136,8 @@ function Landing() {
               <span className="text-gradient-brand">Build the confidence.</span>
             </h1>
             <p className="mt-6 max-w-xl text-lg text-muted-foreground">
-              Realistic technical interviews by voice, in the language you think in — with smart
-              follow-ups and feedback that shows exactly where to improve.
+              Practise technical interviews in English, Telugu or Hindi. Review your transcript and
+              see how your answer maps to the practice rubric.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Button asChild size="lg" variant="hero">
@@ -146,21 +146,22 @@ function Landing() {
                 </Link>
               </Button>
               <Button asChild size="lg" variant="outline">
-                <a href="#how">See how it works</a>
+                <a href="#how">See the interview flow</a>
               </Button>
             </div>
-            <dl className="mt-12 grid max-w-md grid-cols-3 gap-6">
-              {[
-                ["5", "interview tracks"],
-                ["3", "languages"],
-                ["3–7", "questions per session"],
-              ].map(([v, l]) => (
-                <div key={l}>
-                  <dt className="font-display text-2xl font-semibold">{v}</dt>
-                  <dd className="mt-1 text-xs text-muted-foreground">{l}</dd>
-                </div>
-              ))}
-            </dl>
+            <div className="mt-8 max-w-md rounded-xl border border-border bg-background/70 p-4">
+              <p className="text-sm font-medium">Reviewing the voice pipeline?</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                See the recorded Hindi and Telugu transcription results, including word error
+                rates, latency and recognition failures.
+              </p>
+              <a
+                className="mt-2 inline-flex items-center gap-2 text-sm font-medium text-foreground underline underline-offset-4"
+                href="https://github.com/AnanthKumar1810/Interview-mirror-ai/blob/main/docs/ENGINEERING_ASR_EVALUATION_2026-11-13.md"
+              >
+                Read the speech evaluation <ArrowRight className="size-4" aria-hidden="true" />
+              </a>
+            </div>
           </div>
           <HeroPreview />
         </section>
