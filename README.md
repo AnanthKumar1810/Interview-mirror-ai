@@ -9,6 +9,21 @@ Open the landing page at `http://127.0.0.1:8082/`, then choose **Start practisin
 to enter the integrated real-time interview. The backend root redirects to this
 frontend. The former standalone `static/` page is no longer served as an app.
 
+### Voice lab
+
+[Download the standalone demo](https://raw.githubusercontent.com/AnanthKumar1810/Interview-mirror-ai/421dfdedfaa9ee6089caaff34bcd1284f44fa728/frontend/public/voice-lab.html) and open the saved HTML in a browser, or visit [/voice-lab.html](http://127.0.0.1:8082/voice-lab.html) in the local stack. The replay and text scorer work offline. Microphone support depends on a secure context and browser permissions. The browser speech service may transmit audio. Its recognition and voices are independent of Gnani.
+
+For live measurements, finish a default WebSocket interview and open Voice lab in the **same tab** from Home. Session storage holds only counts and millisecond samples for the most recent measured session. Review turns in order against your recollection or a consented reference, leaving ambiguous turns unrated. Export JSON before closing the tab. Ratings are in memory. The LiveKit path has separate metrics.
+
+- Reply latency uses the last mic frame over an adaptive energy threshold before the turn-final message and the next scheduled Web Audio start. Noise can bias this estimate. Silent or unpaired turns have no latency sample. Percentiles use nearest rank. A three-question session is too small for general p95 claims.
+- Barge-in timing estimates the first frame of the three-frame detector through local stop dispatch. It excludes speaker hardware delay. Test with headphones by talking over the question, then verify that old audio stays silent and the next question plays.
+- For Gnani WER, paste a human reference and the actual Prisma transcript for each clip, selecting its language. Empty hypotheses count as deletions. The scorer pools word edits and reference tokens per language, using NFC, lowercase and Unicode letter/mark/number tokens. Record sample counts, accents, recording conditions and model before comparing runs.
+- Replay models a speech_end-only baseline and a final-segment timer with cancellation on resumed speech or partials. The slider changes replay only. At 1,800 ms on eight scripted cases the baseline misses four and cuts short two of four finalized turns. The final-driven policy misses one and cuts short one of seven. These are synthetic policy checks. The long pause and missing-final cases expose remaining failure modes.
+
+Run `node frontend/scripts/check-voice-lab.mjs` and `python -m pytest tests/test_ws_router.py -q` from the root.
+
+### Local setup
+
 Start the full local experience from the repository root:
 
 ```powershell
