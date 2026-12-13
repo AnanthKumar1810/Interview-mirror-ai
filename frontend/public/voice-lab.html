@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voice lab · InterviewMirror</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:30px 5% 80px;max-width:1060px;background:#f3f6f5;color:#142e32;font:16px/1.55 system-ui}header,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{font-weight:750}header span,small{color:#436464;font-weight:500}h1{font-size:clamp(36px,6vw,62px);letter-spacing:-.055em;line-height:1.08;margin:42px 0 12px}h2{margin:0;letter-spacing:-.035em;font-size:23px}p{max-width:70ch;color:#425e60;margin:10px 0 20px}
+section{background:white;border:1px solid #d8e4e2;padding:clamp(16px,3vw,30px);border-radius:20px;margin-top:22px}button,select,textarea{font:inherit;padding:10px 15px;border:1px solid #b8ceca;border-radius:10px;background:white;color:inherit}button{cursor:pointer;font-weight:600}button:hover{background:#dcf6ed}button.primary{background:#11645c;color:white}button:disabled{opacity:.6;cursor:default}textarea{width:100%;display:block;margin:6px 0 14px}input{accent-color:#11645c;width:min(55vw,280px)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}.card{padding:16px;background:#e9f6f1;border-radius:12px}.card:first-child{background:#eef1f6}strong{font-size:25px;display:block;letter-spacing:-.03em}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{padding:10px 4px;border-bottom:1px solid #e6edeb}td[data-status=Early]{color:#ac3919;font-weight:bold}td[data-status=Complete]{color:#09624e}summary{cursor:pointer}output{display:block;font-weight:600;margin:12px 0} .tag{font-size:12px;letter-spacing:.09em;font-weight:700;color:#12675d}#prompt{font-size:20px;font-weight:600;color:#14393a} .actions{display:flex;gap:8px;flex-wrap:wrap}footer{margin-top:20px}a{color:#11645c}
+</style>
+<header>◖))) &nbsp; InterviewMirror <span>Voice engineering / Lab</span></header>
+<h1>When should the coach reply?</h1>
+<p>Explore how a pause changes turn taking. Try speaking, compare transcripts or inspect your last interview on this device.</p>
+<section><div class="flex"><h2>Turn timing</h2><span class="tag">SYNTHETIC REPLAY · 8 CASES</span></div>
+<p>Both policies hear the same scripted events. An early turn cuts off a speaker. A missed turn never finalizes.</p>
+<div class="flex"><label for="pause">Pause after boundary &nbsp; <b id="ms"></b></label><input id="pause" type="range" min="200" max="4000" step="100" value="1800"></div>
+<div class="grid" id="cards" aria-live="polite"></div>
+<small>Early rate uses finalized turns only. Misses are counted separately.</small>
+<details open><summary>Inspect cases · time relative to intended speech end</summary>
+<table><thead><tr><th>Scenario</th><th>speech_end</th><th>Final + pause</th></tr></thead><tbody id="rows"></tbody></table></details></section>
+<section><div class="flex"><h2>Try a voice turn</h2><select id="lang" aria-label="Language"><option value="en-IN">English</option><option value="hi-IN">हिन्दी</option><option value="te-IN">తెలుగు</option></select></div>
+<p id="prompt"></p>
+<div class="actions"><button id="play" class="primary">Hear question</button><button id="stop">Interrupt</button></div>
+<p>Browser speech demo, separate from Gnani. With headphones on, start the microphone and speak over the question to interrupt it. Your browser may send audio to its speech service. You can also type both texts below.</p>
+<button id="listen">Allow microphone &amp; recognize</button>
+<output id="status" aria-live="polite"></output>
+<label>Reference · exactly what you said<textarea id="ref" rows="2" maxlength="4000"></textarea></label>
+<label>Recognized transcript<textarea id="hyp" rows="2" maxlength="4000"></textarea></label>
+<div class="actions"><button id="add" class="primary">Score &amp; add sample</button><button id="clear">Reset scores</button></div>
+<output id="result" aria-live="polite"></output><div class="grid" id="scores"></div>
+<small>Word error rate = total word edits / reference words. Lower is better. Counts ignore case and punctuation. Samples stay in page memory.</small></section>
+<section><h2>Latest interview · this tab</h2><p id="notice"></p><div class="grid" id="stats"></div>
+<small>Latency estimates the time from the last high-energy mic frame to the next scheduled audio start. Interrupt timing runs from detected onset to the local stop command. Neither includes physical output delay.</small>
+<p>Review your completed turns below. Mark a turn early if the interviewer cut you off. Leave uncertain turns unrated.</p>
+<div id="review"></div><output id="rate" aria-live="polite"></output><button id="export">Download anonymous metrics</button></section>
+<footer><small>No audio or transcripts are included in the export.</small></footer>
+<script>
+const cases = [
+  // Label is the intended end of speech, independent of recognition events.
+  ["Normal",1000,[[1010,"end"],[1100,"final"]]],
+  ["Missing speech_end",1000,[[1120,"final"]]],
+  ["Late final",1000,[[1010,"end"],[3050,"final"]]],
+  ["Two phrases",3600,[[500,"final"],[550,"end"],[1500,"start"],[3800,"final"]]],
+  ["Resumed partial",3400,[[500,"final"],[600,"end"],[1550,"partial"],[3500,"final"]]],
+  ["Long thinking pause",4400,[[500,"end"],[550,"final"],[3100,"start"],[4530,"final"]]],
+  ["Missing final",900,[[940,"end"]]],
+  ["Delayed boundary",3100,[[500,"final"],[1300,"start"],[1400,"end"],[3600,"final"]]]
+];
+function replay([name,truth,events],pause,modern){
+  let due=null, ready=false;
+  for(const [time,type] of events){
+    if(due!==null && due<=time){
+      if(ready) break;
+      due=null;
+    }
+    if(type==="start" || (modern && type==="partial")) due=null;
+    if(type==="final") ready=true;
+    if(type===(modern?"final":"end")) due=time+pause;
+  }
+  if(!ready || due===null) return {name,status:"Missed"};
+  return {name,status:due<truth?"Early":"Complete",delay:due-truth};
+}
+function summary(rows){
+  const misses=rows.filter(r=>r.status==="Missed").length;
+  const early=rows.filter(r=>r.status==="Early").length;
+  const finalized=rows.length-misses;
+  return {misses,early,finalized,rate:finalized?100*early/finalized:null};
+}
+function quantile(values,p){
+  if(!values.length) return "—";
+  return [...values].sort((a,b)=>a-b)[Math.ceil(p*values.length)-1]+" ms";
+}
+function tokens(s){
+  return s.normalize("NFC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[];
+}
+function score(ref,hyp){
+  const a=tokens(ref), b=tokens(hyp);
+  if(!a.length || a.length>500 || b.length>500) throw Error("Use 1–500 reference words and up to 500 recognized words.");
+  let row=Array.from({length:b.length+1},(_,i)=>i);
+  for(const word of a){
+    let prev=row;
+    row=[prev[0]+1];
+    b.forEach((v,i)=>row.push(Math.min(prev[i+1]+1,row[i]+1,prev[i]+Number(v!==word))));
+  }
+  return [row[b.length],a.length];
+}
+const $=id=>document.getElementById(id);
+function card(title,value,note){
+  const box=document.createElement("div");
+  box.className="card";
+  const big=document.createElement("strong"), hint=document.createElement("small");
+  big.textContent=value; hint.textContent=note; box.append(title,big,hint);
+  return box;
+}
+const percent=n=>n===null?"—":n.toFixed(1)+"%";
+function draw(){
+  const pause=Number($("pause").value);
+  $("ms").textContent=pause+" ms";
+  const sets=[false,true].map(mode=>cases.map(c=>replay(c,pause,mode)));
+  $("cards").replaceChildren(...sets.map((rows,i)=>{
+    const s=summary(rows);
+    return card(i?"Final transcript + pause":"Wait for speech_end",percent(s.rate)+" early",
+      s.early+" of "+s.finalized+" finalized · "+s.misses+" missed");
+  }));
+  $("rows").replaceChildren();
+  cases.forEach(([name],i)=>{
+    const row=$("rows").insertRow();
+    row.insertCell().textContent=name;
+    for(const set of sets){
+      const {status,delay}=set[i], cell=row.insertCell();
+      cell.dataset.status=status;
+      cell.textContent=status+(delay==null?"":" "+(delay/1000).toFixed(2)+" s");
+    }
+  });
+}
+$("pause").oninput=draw; draw();
+const prompts={"en-IN":"Tell me about a bug you fixed. How did you verify the fix?","hi-IN":"आपने किसी बग को कैसे ठीक किया और उसकी जाँच कैसे की?","te-IN":"మీరు ఒక బగ్‌ను ఎలా పరిష్కరించారు? దాన్ని ఎలా పరీక్షించారు?"};
+const say=t=>$("status").textContent=t;
+const synth=window.speechSynthesis, Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+let recognition, totals={};
+function renderScores(){
+  $("scores").replaceChildren(...Object.keys(prompts).map(k=>{
+    const [errors,words,n]=totals[k]||[0,0,0];
+    return card(k,percent(words?100*errors/words:null)+" WER",n+" samples · "+errors+" edits / "+words+" words");
+  }));
+}
+function interrupt(){
+  if(synth?.speaking || synth?.pending){synth.cancel();say("Question interrupted.");}
+}
+$("lang").onchange=()=>{
+  interrupt();
+  $("prompt").textContent=prompts[$("lang").value];
+  $("hyp").value=$("ref").value=$("result").textContent="";
+  say(Recognition?"":"Speech recognition unavailable. Enter text manually.");
+};
+$("lang").onchange();renderScores();
+$("play").onclick=()=>{
+  if(!synth) return say("Speech synthesis unavailable.");
+  synth.cancel();
+  const utterance=new SpeechSynthesisUtterance($("prompt").textContent);
+  utterance.lang=$("lang").value;
+  utterance.onerror=e=>{if(!["canceled","interrupted"].includes(e.error)) say("Playback failed. Check installed voices.");};
+  synth.speak(utterance);
+};
+$("stop").onclick=interrupt;
+$("listen").disabled=!Recognition;
+$("listen").onclick=()=>{
+  if(recognition){recognition.stop();return;}
+  const r=recognition=new Recognition();
+  r.lang=$("lang").value;
+  r.onspeechstart=interrupt;
+  r.onresult=e=>{$("hyp").value=e.results[0][0].transcript;say("Transcript ready. Check the reference before scoring.");};
+  r.onerror=e=>say("Recognition failed ("+e.error+"). You can type a transcript.");
+  r.onend=()=>{
+    recognition=null;$("lang").disabled=false;$("listen").textContent="Allow microphone & recognize";
+    if($("status").textContent==="Listening…") say("Listening ended.");
+  };
+  try{r.start();$("lang").disabled=true;$("listen").textContent="Stop listening";say("Listening…");}
+  catch{r.onend();say("Microphone unavailable. Enter text manually.");}
+};
+$("add").onclick=()=>{
+  try{
+    const [edits,n]=score($("ref").value,$("hyp").value);
+    const k=$("lang").value, [e,w,count]=totals[k]||[0,0,0];
+    totals[k]=[e+edits,w+n,count+1];
+    $("result").textContent=k+" · "+edits+" edits / "+n+" words · "+percent(100*edits/n)+" WER";
+    $("ref").value=$("hyp").value="";renderScores();
+  }catch(e){$("result").textContent=e.message;}
+};
+$("clear").onclick=()=>{totals={};$("result").textContent="";renderScores();};
+let live;
+try{live=JSON.parse(sessionStorage.getItem("im.voice.v1"));}catch{}
+if(!live){
+  $("notice").textContent="No interview timings yet. Complete a WebSocket interview in this tab, then return here. Replay and browser demo results are excluded.";
+  $("export").disabled=true;
+}else{
+  $("notice").textContent=live.turns+" finalized turns · "+live.latency.length+" measured replies. A closing turn may have no reply.";
+  $("stats").append(card("Reply p50",quantile(live.latency,.5),"Median"),card("Reply p95",quantile(live.latency,.95),"Nearest rank"),card("Stop p95",quantile(live.interruptions,.95),live.interruptions.length+" interruptions"));
+  const ratings=Array(live.turns).fill("");
+  function review(){
+    const s=summary(ratings.filter(Boolean).map(status=>({status})));
+    $("rate").textContent=percent(s.rate)+" early · "+s.early+" of "+s.finalized+" rated turns";
+    return s;
+  }
+  ratings.forEach((_,i)=>{
+    const select=document.createElement("select"),label=document.createElement("label");
+    select.add(new Option("Unrated",""));select.add(new Option("Cut short","Early"));select.add(new Option("Finished","Complete"));
+    select.onchange=()=>{ratings[i]=select.value;review();};
+    label.append("Turn "+(i+1)+" ",select);$("review").append(label," ");
+  });review();
+  $("export").onclick=()=>{
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(new Blob([JSON.stringify({source:"websocket",units:"ms",...live,ratings,review:review()},null,2)],{type:"application/json"}));
+    a.download="voice-session.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  };
+}
+</script></html>
