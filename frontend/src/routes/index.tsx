@@ -113,6 +113,7 @@ function Landing() {
             </a>
           </nav>
           <div className="flex items-center gap-2">
+            <a className="text-sm font-medium hover:underline" href="/voice-lab.html">Voice lab</a>
             <Button asChild variant="ghost" className="hidden sm:inline-flex">
               <Link to="/app">Open workspace</Link>
             </Button>
