@@ -23,6 +23,11 @@ class RealtimeInterviewClient extends EventTarget {
     this._ws = null;
     this._seq = 0;
     this._generationId = 0;
+    this._blocked = false;
+    this._epoch = 0;
+    this._voiceAt = null;
+    this._pendingReply = null;
+    this._stats = { turns: 0, latency: [], interruptions: [] };
     this._sessionId = null;
 
     // Audio capture (AudioWorklet)
@@ -209,12 +214,24 @@ class RealtimeInterviewClient extends EventTarget {
   /**
    * Signal candidate barge-in when candidate starts speaking over interviewer.
    */
-  bargeIn() {
+  _saveStats() {
+    // Keep only the most recent session in this tab. Never store speech or text.
+    try {
+      sessionStorage.setItem("im.voice.v1", JSON.stringify(this._stats));
+    } catch { /* storage may be disabled */ }
+  }
+
+  bargeIn(onset = performance.now()) {
     if (!this._isSpeaking) return;
+    this._blocked = true;
     this.stopTTS();
+    const delay = Math.max(0, Math.round(performance.now() - onset));
+    this._stats.interruptions.push(delay);
+    this._saveStats();
     this._generationId++;
     this._send({
       type: "barge_in",
+      stop_delay_ms: delay,
       generation_id: this._generationId,
       timestamp_ms: Date.now(),
     });
@@ -247,7 +264,16 @@ class RealtimeInterviewClient extends EventTarget {
         }
       }
 
+      if (type === "transcript" && msg.is_turn_final) {
+        this._stats.turns++;
+        this._pendingReply = this._voiceAt;
+        this._voiceAt = null;
+        this._saveStats();
+      }
+
       if (type === "tts_audio_meta") {
+        if (msg.generation_id < this._generationId) return;
+        this._blocked = false;
         if (typeof msg.generation_id === "number") {
           this._generationId = msg.generation_id;
         }
@@ -262,7 +288,8 @@ class RealtimeInterviewClient extends EventTarget {
         this._maybeFinishPlayback();
       }
 
-      if (type === "barge_in") {
+      if (type === "barge_in" && !(msg.generation_id < this._generationId)) {
+        this._blocked = true;
         this.stopTTS();
       }
 
@@ -274,6 +301,7 @@ class RealtimeInterviewClient extends EventTarget {
 
       this.dispatchEvent(new CustomEvent(type, { detail: msg }));
     } else if (event.data instanceof ArrayBuffer) {
+      if (this._blocked) return;
       // Incoming TTS binary audio chunk
       this._scheduleTTSChunk(event.data);
       this.dispatchEvent(new CustomEvent("tts_audio", { detail: { data: event.data } }));
@@ -310,10 +338,11 @@ class RealtimeInterviewClient extends EventTarget {
       bytes[11] === 0x45;
 
     if (isWav) {
+      const epoch = this._epoch;
       ctx
         .decodeAudioData(arrayBuffer.slice(0))
         .then((decoded) => {
-          this._queueAudioBuffer(decoded);
+          if (epoch === this._epoch) this._queueAudioBuffer(decoded);
         })
         .catch(() => {});
     } else {
@@ -346,6 +375,15 @@ class RealtimeInterviewClient extends EventTarget {
     // Send playback_start notification if transition from silent to speaking
     if (!this._isSpeaking) {
       this._isSpeaking = true;
+      if (this._pendingReply !== null) {
+        if (ctx.state === "running") {
+          const elapsed = performance.now() - this._pendingReply + 1000 * (startAt - now);
+          this._stats.latency.push(Math.round(elapsed));
+          this._saveStats();
+        }
+        this._pendingReply = null;
+      }
+      this._voiceAt = null;
       this._send({
         type: "playback_start",
         generation_id: this._generationId,
@@ -379,6 +417,8 @@ class RealtimeInterviewClient extends EventTarget {
   }
 
   stopTTS() {
+    this._epoch++;
+    this._bargeInConsecutiveFrames = 0;
     const wasSpeaking = this._isSpeaking;
     this._isSpeaking = false;
     this._ttsCompleteGeneration = -1;
@@ -491,11 +531,12 @@ class RealtimeInterviewClient extends EventTarget {
           // Dynamic threshold: higher than background noise floor + margin
           const threshold = Math.max(1400.0, this._noiseFloor * 3.2);
           if (rms > threshold) {
+            if (!this._bargeInConsecutiveFrames) this._onset = performance.now() - 32;
             this._bargeInConsecutiveFrames++;
             // Require 3 consecutive frames (~96ms) to eliminate acoustic echo / click transients
             if (this._bargeInConsecutiveFrames >= 3) {
               this._bargeInConsecutiveFrames = 0;
-              this.bargeIn();
+              this.bargeIn(this._onset);
             }
           } else {
             this._bargeInConsecutiveFrames = 0;
@@ -504,6 +545,9 @@ class RealtimeInterviewClient extends EventTarget {
           this._bargeInConsecutiveFrames = 0;
         }
 
+        if (!this._isSpeaking && rms > Math.max(600, this._noiseFloor * 2.5)) {
+          this._voiceAt = performance.now();
+        }
         this.sendAudio(event.data.buffer);
       }
     };
