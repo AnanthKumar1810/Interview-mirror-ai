@@ -400,3 +400,44 @@ async def test_streaming_required_never_switches_to_delayed_rest(monkeypatch):
     assert fallback_called is False
     assert ctx.active is False
     assert any(message["type"] == "error" and message["code"] == "stt_connection_error" for message in messages)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resume", ["speech_start", "partial"])
+async def test_pause_requires_fresh_final_after_resume(monkeypatch, resume):
+    from types import SimpleNamespace
+
+    ctx = ws_router._SessionContext(
+        session_id="pause-test", track="software", language="en-IN",
+        stt_model="prisma-v2.5", consent=True, require_streaming=True,
+    )
+    completed = []
+
+    async def capture(context):
+        completed.append(tuple(context.accumulated_segments))
+        context.accumulated_segments.clear()
+
+    async def ignore(*args):
+        pass
+
+    async def stream(self):
+        yield SimpleNamespace(event="transcript", transcript="first", segment_id="a",
+                              is_final=True, latency_ms=0)
+        if resume == "partial":
+            yield SimpleNamespace(event="transcript", transcript="sec", is_final=False,
+                                  latency_ms=0)
+        else:
+            yield SimpleNamespace(event="speech_start", latency_ms=0)
+        yield SimpleNamespace(event="speech_end")
+        await asyncio.sleep(0.06)
+        yield SimpleNamespace(event="transcript", transcript="second", segment_id="b",
+                              is_final=True, latency_ms=0)
+        # This segment has no speech_end. It must still finish the combined turn.
+        await asyncio.sleep(0.06)
+
+    monkeypatch.setattr(DummyPrismaStreaming, "events", stream)
+    monkeypatch.setattr(ws_router, "_send_json", ignore)
+    monkeypatch.setattr(ws_router, "_calculate_pause_timeout", lambda _: 0.01)
+    monkeypatch.setattr(ws_router, "_finalize_turn", capture)
+    await asyncio.wait_for(ws_router._live_prisma_stt(ctx), timeout=2)
+    assert completed == [("first", "second")]
