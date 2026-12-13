@@ -1,5 +1,13 @@
 # InterviewMirror AI
 
+## Review the project
+
+See how an interview answer moves from capture to transcript review and practice feedback.
+
+**Try it.** Open the review walkthrough for a credential-free example. To try the app, follow the frontend setup, use a practice question and try the typed answer workflow. Use the ASR report for measured results and its evaluation limits.
+
+For a browser-only walkthrough, clone or download the repository and open [`review/index.html`](review/index.html). The example cases require no account or API key.
+
 A multilingual voice interview coach with a React frontend, a FastAPI backend,
 Gnani Prisma speech recognition, and Gnani Timbre speech synthesis. It supports
 English, Hindi, and Telugu, saves interview sessions in SQLite, and provides
