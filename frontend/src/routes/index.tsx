@@ -152,8 +152,8 @@ function Landing() {
             <div className="mt-8 max-w-md rounded-xl border border-border bg-background/70 p-4">
               <p className="text-sm font-medium">Reviewing the voice pipeline?</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                See the recorded Hindi and Telugu transcription results, including word error
-                rates, latency and recognition failures.
+                See the recorded Hindi and Telugu transcription results, including word error rates,
+                latency and recognition failures.
               </p>
               <a
                 className="mt-2 inline-flex items-center gap-2 text-sm font-medium text-foreground underline underline-offset-4"
