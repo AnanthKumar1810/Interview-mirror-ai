@@ -692,10 +692,8 @@ async def _live_prisma_stt(ctx: _SessionContext) -> None:
                     elif evt.event == "speech_end":
                         ctx.speech_active = False
                         ctx.last_speech_time = now
-                        # Arm pause aggregation timer
-                        if pause_timer_task and not pause_timer_task.done():
-                            pause_timer_task.cancel()
-                        pause_timer_task = asyncio.create_task(_on_pause_expired())
+                        # Informational only. A delayed speech_end must never
+                        # arm or postpone the final transcript's pause window.
 
                     elif evt.event == "processing":
                         # Gnani documents processing when VAD detects a speech
@@ -729,6 +727,9 @@ async def _live_prisma_stt(ctx: _SessionContext) -> None:
                                     pause_timer_task.cancel()
                                 pause_timer_task = asyncio.create_task(_on_pause_expired())
                             else:
+                                # Some streams resume without another speech_start.
+                                if pause_timer_task and not pause_timer_task.done():
+                                    pause_timer_task.cancel()
                                 # Intermediate partial transcript
                                 interim = " ".join(ctx.accumulated_segments + [text])
                                 await _send_json(ctx, TranscriptMessage(
