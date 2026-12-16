@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="312" viewBox="0 0 960 312" font-family="DejaVu Sans, Arial, sans-serif">
+<title>InterviewMirror Voice lab. A speaker resumes after a pause.</title>
+<desc>In the resumed partial scenario with a 1.8 second timer, the speech_end policy commits at 2.40 seconds. The final transcript policy cancels its timer and commits at 5.30 seconds, after the intended end at 3.40 seconds.</desc>
+<rect width="960" height="312" rx="21" fill="#111c35"/>
+<g fill="#9ab7ff" font-size="14" font-weight="bold" letter-spacing="1.7">
+<text x="34" y="37">VOICE LAB  /  SYNTHETIC REPLAY</text>
+<text x="779" y="37">PAUSE  1,800 ms</text></g>
+<text x="34" y="81" font-size="27" font-weight="bold" fill="#fafcff">The candidate keeps talking. Does the coach wait?</text>
+<g font-size="17" fill="#d9e5ff"><text x="34" y="142">Candidate</text><text x="34" y="200">Speech-end event</text><text x="34" y="258">Final transcript</text></g>
+<g stroke="#415273" stroke-width="2"><path d="M622 136H922 M231 194H922 M231 252H922"/></g>
+<rect x="231" y="126" width="69" height="20" rx="6" fill="#87adff"/>
+<rect x="409" y="126" width="213" height="20" rx="6" fill="#87adff"/>
+<g fill="#c9d6f1" font-size="15" text-anchor="middle"><text x="354" y="141">Pause</text><text x="409" y="116">Resumes</text><text x="622" y="116">Finishes</text></g>
+<path d="M622 147V268" stroke="#9baecc" stroke-dasharray="4 5"/>
+<path d="M300 194H507" stroke="#ffad88" stroke-width="6" stroke-linecap="round"/>
+<circle cx="507" cy="194" r="8" fill="#ffad88"/>
+<path d="M288.5 252H409" stroke="#62dcc2" stroke-width="3" stroke-dasharray="4 5"/>
+<path d="M404 247l10 10m0 -10l-10 10" stroke="#62dcc2" stroke-width="3"/>
+<path d="M633.5 252H840.5" stroke="#62dcc2" stroke-width="6" stroke-linecap="round"/>
+<circle cx="840.5" cy="252" r="8" fill="#62dcc2"/>
+<g font-size="16" font-weight="bold"><text x="507" y="177" text-anchor="middle" fill="#ffb593">Cut off at 2.40 s</text><text x="840" y="235" text-anchor="middle" fill="#78ebd2">Saved at 5.30 s</text></g>
+<g font-size="14" fill="#c9d6f1" text-anchor="middle"><text x="409" y="282">Timer cancelled</text><text x="622" y="282">3.40 s</text></g>
+</svg>
