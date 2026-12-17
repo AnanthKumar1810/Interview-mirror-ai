@@ -207,7 +207,7 @@ export async function startRealtime(setup: SetupDraft): Promise<string> {
       language: setup.languageCode,
       consent: true,
       stt_model: "prisma-v2.5",
-      endpointing_policy: "adaptive",
+      endpointing_policy: setup.pausePolicy ?? "adaptive",
       target_questions: setup.questionTarget || 3,
       require_streaming: true,
       noise_eval_enabled: setup.compareNoiseEnhancement === true,

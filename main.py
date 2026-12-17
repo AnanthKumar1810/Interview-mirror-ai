@@ -28,6 +28,7 @@ from robust_evaluation import evaluate_for_app
 from storage import SQLiteStore, ConflictError
 from auth_service import auth_required, principal, issue_token, parse_token, hash_password, verify_password, validate_deployment_config
 import sqlite3
+import recruiting
 import io
 
 ROOT = Path(__file__).parent
@@ -741,6 +742,7 @@ def get_metrics(user_id: str | None = Depends(current_owner)):
 
 from ws_router import ws_router
 app.include_router(ws_router)
+recruiting.install(app, lambda: STORE, current_owner, get_session)
 
 
 

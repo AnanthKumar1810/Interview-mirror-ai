@@ -274,6 +274,24 @@ function NewInterview() {
                       <span className="text-sm font-medium">LiveKit WebRTC (experimental)</span>
                     </OptionCard>
                   </div>
+                  {setup.voiceTransport !== "livekit" && (
+                    <label className="mt-4 block text-sm font-medium">
+                      Pause after a speech segment
+                      <select
+                        className="mt-2 block w-full rounded-lg border border-border bg-background p-2"
+                        value={setup.pausePolicy ?? "adaptive"}
+                        onChange={(e) =>
+                          actions.updateSetup({
+                            pausePolicy: e.target.value as "adaptive" | "two_stage" | "fixed",
+                          })
+                        }
+                      >
+                        <option value="adaptive">Adaptive · allow more time mid-sentence</option>
+                        <option value="two_stage">Quick · 0.6 s, may cut off longer pauses</option>
+                        <option value="fixed">Fixed · 1.8 s</option>
+                      </select>
+                    </label>
+                  )}
                   <p className="mt-2 text-xs text-muted-foreground">
                     LiveKit requires a configured RTC server and worker. English and Hindi use
                     semantic turn detection; Telugu uses voice activity detection. RTC currently

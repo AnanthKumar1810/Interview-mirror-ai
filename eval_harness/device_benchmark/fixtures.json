@@ -1,0 +1,170 @@
+[
+  {
+    "id": "en-IN-normal",
+    "language": "en-IN",
+    "kind": "answer",
+    "prompt": "I used Python to build the API.",
+    "instruction": "Speak continuously after question playback."
+  },
+  {
+    "id": "en-IN-pause",
+    "language": "en-IN",
+    "kind": "answer",
+    "prompt": "The model detects objects and returns bounding boxes.",
+    "instruction": "Pause for 1200 ms mid-sentence, then finish; verify actual pause from recording."
+  },
+  {
+    "id": "en-IN-short",
+    "language": "en-IN",
+    "kind": "answer",
+    "prompt": "No.",
+    "instruction": "Give the short answer after playback."
+  },
+  {
+    "id": "en-IN-mixed",
+    "language": "en-IN",
+    "kind": "answer",
+    "prompt": "I tested the system with Docker and pytest.",
+    "instruction": "Read naturally, preserving English technical terms; use actual spoken reference."
+  },
+  {
+    "id": "en-IN-barge",
+    "language": "en-IN",
+    "kind": "interrupt",
+    "prompt": "Please wait, I have a question.",
+    "instruction": "Start speaking during audible question, at least 1 second before natural end; old audio must stop and not resume."
+  },
+  {
+    "id": "en-IN-clarify",
+    "language": "en-IN",
+    "kind": "interrupt",
+    "prompt": "Can I clarify the requirement?",
+    "instruction": "Speak substantive clarification during playback; verify old audio stops and clarification is handled without scoring."
+  },
+  {
+    "id": "en-IN-backchannel",
+    "language": "en-IN",
+    "kind": "control",
+    "prompt": "Hmm.",
+    "instruction": "Say brief acknowledgement during playback; question must continue or restart per documented policy, no score."
+  },
+  {
+    "id": "en-IN-repeat",
+    "language": "en-IN",
+    "kind": "control",
+    "prompt": "Please repeat the question.",
+    "instruction": "Ask for repetition during listening; question must repeat without scoring."
+  },
+  {
+    "id": "hi-IN-normal",
+    "language": "hi-IN",
+    "kind": "answer",
+    "prompt": "मैंने पायथन से एपीआई बनाया।",
+    "instruction": "Speak continuously after question playback."
+  },
+  {
+    "id": "hi-IN-pause",
+    "language": "hi-IN",
+    "kind": "answer",
+    "prompt": "मॉडल वस्तुओं को पहचानता है और परिणाम देता है।",
+    "instruction": "Pause for 1200 ms mid-sentence, then finish; verify actual pause from recording."
+  },
+  {
+    "id": "hi-IN-short",
+    "language": "hi-IN",
+    "kind": "answer",
+    "prompt": "नहीं।",
+    "instruction": "Give the short answer after playback."
+  },
+  {
+    "id": "hi-IN-mixed",
+    "language": "hi-IN",
+    "kind": "answer",
+    "prompt": "मैंने Docker और pytest से सिस्टम का परीक्षण किया।",
+    "instruction": "Read naturally, preserving English technical terms; use actual spoken reference."
+  },
+  {
+    "id": "hi-IN-barge",
+    "language": "hi-IN",
+    "kind": "interrupt",
+    "prompt": "रुकिए, मेरा एक सवाल है।",
+    "instruction": "Start speaking during audible question, at least 1 second before natural end; old audio must stop and not resume."
+  },
+  {
+    "id": "hi-IN-clarify",
+    "language": "hi-IN",
+    "kind": "interrupt",
+    "prompt": "क्या मैं आवश्यकता स्पष्ट कर सकता हूँ?",
+    "instruction": "Speak substantive clarification during playback; verify old audio stops and clarification is handled without scoring."
+  },
+  {
+    "id": "hi-IN-backchannel",
+    "language": "hi-IN",
+    "kind": "control",
+    "prompt": "हम्म।",
+    "instruction": "Say brief acknowledgement during playback; question must continue or restart per documented policy, no score."
+  },
+  {
+    "id": "hi-IN-repeat",
+    "language": "hi-IN",
+    "kind": "control",
+    "prompt": "कृपया सवाल फिर से बताइए।",
+    "instruction": "Ask for repetition during listening; question must repeat without scoring."
+  },
+  {
+    "id": "te-IN-normal",
+    "language": "te-IN",
+    "kind": "answer",
+    "prompt": "నేను పైథాన్‌తో ఏపీఐ నిర్మించాను.",
+    "instruction": "Speak continuously after question playback."
+  },
+  {
+    "id": "te-IN-pause",
+    "language": "te-IN",
+    "kind": "answer",
+    "prompt": "మోడల్ వస్తువులను గుర్తించి ఫలితాలను ఇస్తుంది.",
+    "instruction": "Pause for 1200 ms mid-sentence, then finish; verify actual pause from recording."
+  },
+  {
+    "id": "te-IN-short",
+    "language": "te-IN",
+    "kind": "answer",
+    "prompt": "లేదు.",
+    "instruction": "Give the short answer after playback."
+  },
+  {
+    "id": "te-IN-mixed",
+    "language": "te-IN",
+    "kind": "answer",
+    "prompt": "నేను Docker మరియు pytest తో సిస్టమ్‌ను పరీక్షించాను.",
+    "instruction": "Read naturally, preserving English technical terms; use actual spoken reference."
+  },
+  {
+    "id": "te-IN-barge",
+    "language": "te-IN",
+    "kind": "interrupt",
+    "prompt": "ఆగండి, నాకు ఒక ప్రశ్న ఉంది.",
+    "instruction": "Start speaking during audible question, at least 1 second before natural end; old audio must stop and not resume."
+  },
+  {
+    "id": "te-IN-clarify",
+    "language": "te-IN",
+    "kind": "interrupt",
+    "prompt": "నేను అవసరాన్ని స్పష్టం చేయవచ్చా?",
+    "instruction": "Speak substantive clarification during playback; verify old audio stops and clarification is handled without scoring."
+  },
+  {
+    "id": "te-IN-backchannel",
+    "language": "te-IN",
+    "kind": "control",
+    "prompt": "హ్మ్.",
+    "instruction": "Say brief acknowledgement during playback; question must continue or restart per documented policy, no score."
+  },
+  {
+    "id": "te-IN-repeat",
+    "language": "te-IN",
+    "kind": "control",
+    "prompt": "దయచేసి ప్రశ్నను మళ్లీ చెప్పండి.",
+    "instruction": "Ask for repetition during listening; question must repeat without scoring."
+  }
+]

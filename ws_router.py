@@ -145,7 +145,7 @@ class _SessionContext:
 
         # Concurrent queues
         self.audio_to_stt: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=MAX_QUEUE_DEPTH)
-        self.outgoing: asyncio.Queue[str | bytes] = asyncio.Queue(maxsize=MAX_QUEUE_DEPTH)
+        self.outgoing: asyncio.Queue[str | tuple[int, bytes]] = asyncio.Queue(maxsize=MAX_QUEUE_DEPTH)
         self.control_outgoing: asyncio.Queue[str] = asyncio.Queue(maxsize=128)
 
         # Control flags and synchronization
@@ -194,7 +194,7 @@ def _calculate_pause_timeout(ctx: _SessionContext) -> float:
         if not words:
             return 1.8
         trailing_connectors = {"and", "because", "so", "but", "like", "when", "if", "or", "కాబట్టి", "ఎందుకంటే", "क्योंकि"}
-        if words[-1] in trailing_connectors:
+        if words[-1].rstrip(",.?!।…") in trailing_connectors | {"और", "लेकिन", "మరియు", "కానీ"}:
             return 2.2  # Grant extra time if candidate paused mid-sentence
         if len(words) > 18 and text[-1] in (".", "!", "?", "।"):
             return 1.2  # Earlier cutoff for long declarative sentence with punctuation
@@ -236,7 +236,7 @@ async def _send_json(ctx: _SessionContext, msg_dict: dict) -> None:
 
 async def _send_binary(ctx: _SessionContext, data: bytes) -> None:
     """Enqueue binary audio frame for client delivery."""
-    await _enqueue_or_drop(ctx.outgoing, data, ctx, "audio-out")
+    await _enqueue_or_drop(ctx.outgoing, (ctx.generation_id, data), ctx, "audio-out")
 
 
 async def _send_tts_complete(ctx: _SessionContext, generation_id: int) -> None:
@@ -374,6 +374,8 @@ async def _browser_audio_ingest(ws: WebSocket, ctx: _SessionContext) -> None:
                 await _send_json(ctx, PongMessage(turn_id=msg.turn_id).__dict__)
 
             elif msg.type == "playback_start":
+                if msg.generation_id != ctx.generation_id:
+                    continue
                 ctx.client_playback_active = True
                 client_ms = getattr(msg, "client_timestamp_ms", 0)
                 ctx.metrics.record_browser_playback_start(client_ms)
@@ -385,6 +387,9 @@ async def _browser_audio_ingest(ws: WebSocket, ctx: _SessionContext) -> None:
                 ctx.metrics.record_browser_playback_stop(client_ms)
 
             elif msg.type == "barge_in":
+                # Clients increment before sending. Zero is the legacy unversioned message.
+                if msg.generation_id and msg.generation_id != ctx.generation_id + 1:
+                    continue
                 # Candidate spoke over interviewer
                 logger.info("Candidate barge-in detected on session %s", ctx.session_id)
                 ctx.metrics.record_barge_in()
@@ -413,7 +418,6 @@ async def _browser_audio_ingest(ws: WebSocket, ctx: _SessionContext) -> None:
                 _persist_to_store(ctx)
                 await _emit_turn_state(ctx)
                 await _send_json(ctx, MetricsMessage(data=ctx.metrics.summary()).__dict__)
-                await asyncio.sleep(0.05)
                 ctx.active = False
                 return
 
@@ -631,12 +635,23 @@ async def _live_prisma_stt(ctx: _SessionContext) -> None:
                 pause_timer_task: Optional[asyncio.Task] = None
                 reprompt_timer_task: Optional[asyncio.Task] = None
                 seen_segment_ids: set[str] = set()
+                awaiting_final = False
 
                 async def _on_pause_expired() -> None:
                     """Candidate paused long enough to confirm complete answer."""
                     try:
                         pause_s = _calculate_pause_timeout(ctx)
                         await asyncio.sleep(pause_s)
+                        if awaiting_final:
+                            # A stalled partial must never silently grade the preceding text.
+                            await asyncio.sleep(4)
+                            if awaiting_final and ctx.active:
+                                await _send_json(ctx, ErrorMessage(
+                                    code="incomplete_segment",
+                                    message="Speech recognition stalled. Please repeat the last phrase.",
+                                    recoverable=True,
+                                ).__dict__)
+                            return
                         if not ctx.active or not ctx.accumulated_segments:
                             return
                         logger.info("Candidate answer turn completed for session %s (policy: %s)", ctx.session_id, ctx.endpointing_policy)
@@ -671,105 +686,117 @@ async def _live_prisma_stt(ctx: _SessionContext) -> None:
                 # Arm initial reprompt timer
                 reprompt_timer_task = asyncio.create_task(_on_reprompt_check())
 
-                async for evt in prisma.events():
-                    if not ctx.active:
-                        break
+                try:
+                    async for evt in prisma.events():
+                        if not ctx.active:
+                            break
 
-                    now = time.monotonic()
+                        now = time.monotonic()
 
-                    if evt.event == "speech_start":
-                        ctx.speech_active = True
-                        ctx.last_speech_time = now
-                        if reprompt_timer_task and not reprompt_timer_task.done():
-                            reprompt_timer_task.cancel()
-                        if pause_timer_task and not pause_timer_task.done():
-                            pause_timer_task.cancel()
-                        await _send_json(ctx, ProviderEvent(
-                            event="speech_start",
-                            detail={"provider": "prisma", "latency_ms": evt.latency_ms},
-                        ).__dict__)
-
-                    elif evt.event == "speech_end":
-                        ctx.speech_active = False
-                        ctx.last_speech_time = now
-                        # Arm pause aggregation timer
-                        if pause_timer_task and not pause_timer_task.done():
-                            pause_timer_task.cancel()
-                        pause_timer_task = asyncio.create_task(_on_pause_expired())
-
-                    elif evt.event == "processing":
-                        # Gnani documents processing when VAD detects a speech
-                        # segment boundary. It does not promise speech_end.
-                        ctx.speech_active = False
-                        ctx.last_speech_time = now
-
-                    elif evt.event in ("transcript", "transcript-final"):
-                        text = evt.transcript.strip()
-                        if text:
+                        if evt.event == "speech_start":
+                            ctx.speech_active = True
                             ctx.last_speech_time = now
                             if reprompt_timer_task and not reprompt_timer_task.done():
                                 reprompt_timer_task.cancel()
+                            if pause_timer_task and not pause_timer_task.done():
+                                pause_timer_task.cancel()
+                            await _send_json(ctx, ProviderEvent(
+                                event="speech_start",
+                                detail={"provider": "prisma", "latency_ms": evt.latency_ms},
+                            ).__dict__)
 
-                            if evt.is_final:
-                                if evt.segment_id and evt.segment_id in seen_segment_ids:
-                                    continue
-                                if evt.segment_id:
-                                    seen_segment_ids.add(evt.segment_id)
-                                # Accumulated segment
-                                ctx.accumulated_segments.append(text)
-                                await _send_json(ctx, TranscriptMessage(
-                                    text=" ".join(ctx.accumulated_segments),
-                                    is_final=True,
-                                    source="gnani_prisma",
-                                    provider_latency_ms=evt.latency_ms,
-                                ).__dict__)
+                        elif evt.event == "speech_end":
+                            ctx.speech_active = False
+                            ctx.last_speech_time = now
+                            # Arm pause aggregation timer
+                            if pause_timer_task and not pause_timer_task.done():
+                                pause_timer_task.cancel()
+                            pause_timer_task = asyncio.create_task(_on_pause_expired())
 
-                                # Restart pause timer on each final segment
-                                if pause_timer_task and not pause_timer_task.done():
-                                    pause_timer_task.cancel()
-                                pause_timer_task = asyncio.create_task(_on_pause_expired())
-                            else:
-                                # Intermediate partial transcript
-                                interim = " ".join(ctx.accumulated_segments + [text])
-                                await _send_json(ctx, TranscriptMessage(
-                                    text=interim,
-                                    is_final=False,
-                                    source="gnani_prisma",
-                                    provider_latency_ms=evt.latency_ms,
-                                ).__dict__)
+                        elif evt.event == "processing":
+                            # Gnani documents processing when VAD detects a speech
+                            # segment boundary. It does not promise speech_end.
+                            ctx.speech_active = False
+                            ctx.last_speech_time = now
 
-                    elif evt.event == "error":
-                        err_code = evt.detail.get("code", "stt_error")
-                        err_msg = evt.detail.get("message", "Prisma STT encountered an error.")
-                        logger.warning("Prisma STT error on session %s: %s", ctx.session_id, err_msg)
-                        if "429" in err_msg or "rate" in err_msg.lower():
-                            err_code = "rate_limited"
-                            err_msg = "Gnani STT rate limit reached. Retrying momentarily."
-                        ctx.metrics.record_vad_error()
-                        await _send_json(ctx, ErrorMessage(
-                            code=err_code,
-                            message=err_msg,
-                            recoverable=True,
-                        ).__dict__)
+                        elif evt.event in ("transcript", "transcript-final"):
+                            text = evt.transcript.strip()
+                            if text:
+                                ctx.last_speech_time = now
+                                if reprompt_timer_task and not reprompt_timer_task.done():
+                                    reprompt_timer_task.cancel()
 
-                    elif evt.event == "close":
-                        logger.info("Prisma STT closed upstream on session %s", ctx.session_id)
-                        break
+                                if evt.is_final:
+                                    if evt.segment_id and evt.segment_id in seen_segment_ids:
+                                        continue
+                                    if evt.segment_id:
+                                        seen_segment_ids.add(evt.segment_id)
+                                    awaiting_final = False
+                                    # Accumulated segment
+                                    ctx.accumulated_segments.append(text)
+                                    await _send_json(ctx, TranscriptMessage(
+                                        text=" ".join(ctx.accumulated_segments),
+                                        is_final=True,
+                                        source="gnani_prisma",
+                                        provider_latency_ms=evt.latency_ms,
+                                    ).__dict__)
 
-                if pause_timer_task and not pause_timer_task.done():
-                    pause_timer_task.cancel()
-                if reprompt_timer_task and not reprompt_timer_task.done():
-                    reprompt_timer_task.cancel()
+                                    # Restart pause timer on each final segment
+                                    if pause_timer_task and not pause_timer_task.done():
+                                        pause_timer_task.cancel()
+                                    pause_timer_task = asyncio.create_task(_on_pause_expired())
+                                else:
+                                    # Some providers resume without a second speech_start.
+                                    awaiting_final = True
+                                    if pause_timer_task and not pause_timer_task.done():
+                                        pause_timer_task.cancel()
+                                    pause_timer_task = asyncio.create_task(_on_pause_expired())
+                                    # Intermediate partial transcript
+                                    interim = " ".join(ctx.accumulated_segments + [text])
+                                    await _send_json(ctx, TranscriptMessage(
+                                        text=interim,
+                                        is_final=False,
+                                        source="gnani_prisma",
+                                        provider_latency_ms=evt.latency_ms,
+                                    ).__dict__)
+
+                        elif evt.event == "error":
+                            err_code = evt.detail.get("code", "stt_error")
+                            err_msg = evt.detail.get("message", "Prisma STT encountered an error.")
+                            logger.warning("Prisma STT error on session %s: %s", ctx.session_id, err_msg)
+                            if "429" in err_msg or "rate" in err_msg.lower():
+                                err_code = "rate_limited"
+                                err_msg = "Gnani STT rate limit reached. Retrying momentarily."
+                            ctx.metrics.record_vad_error()
+                            await _send_json(ctx, ErrorMessage(
+                                code=err_code,
+                                message=err_msg,
+                                recoverable=True,
+                            ).__dict__)
+
+                        elif evt.event == "close":
+                            logger.info("Prisma STT closed upstream on session %s", ctx.session_id)
+                            break
+
+                finally:
+                    if pause_timer_task and not pause_timer_task.done():
+                        pause_timer_task.cancel()
+                    if reprompt_timer_task and not reprompt_timer_task.done():
+                        reprompt_timer_task.cancel()
 
             feed_task = asyncio.create_task(_feed_audio())
             read_task = asyncio.create_task(_read_events())
 
-            done, pending = await asyncio.wait(
-                [feed_task, read_task],
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            for t in pending:
-                t.cancel()
+            try:
+                done, _ = await asyncio.wait(
+                    [feed_task, read_task], return_when=asyncio.FIRST_COMPLETED,
+                )
+                for task in done:
+                    task.result()
+            finally:
+                for task in (feed_task, read_task):
+                    task.cancel()
+                await asyncio.gather(feed_task, read_task, return_exceptions=True)
 
 
 async def _gnani_stt_events(ctx: _SessionContext) -> None:
@@ -818,8 +845,8 @@ async def _outgoing_browser_messages(ws: WebSocket, ctx: _SessionContext) -> Non
                     item = ctx.outgoing.get_nowait()
                     if isinstance(item, str):
                         await ws.send_text(item)
-                    elif isinstance(item, bytes):
-                        await ws.send_bytes(item)
+                    elif isinstance(item, tuple) and item[0] == ctx.generation_id:
+                        await ws.send_bytes(item[1])
                     continue
                 except asyncio.QueueEmpty:
                     pass
@@ -830,22 +857,28 @@ async def _outgoing_browser_messages(ws: WebSocket, ctx: _SessionContext) -> Non
             control_task = asyncio.create_task(ctx.control_outgoing.get())
             outgoing_task = asyncio.create_task(ctx.outgoing.get())
 
-            done, pending = await asyncio.wait(
-                [control_task, outgoing_task],
-                timeout=0.2,
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            for p in pending:
-                p.cancel()
+            try:
+                done, _ = await asyncio.wait(
+                    [control_task, outgoing_task],
+                    timeout=0.2,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                for pending_task in (control_task, outgoing_task):
+                    if not pending_task.done():
+                        pending_task.cancel()
+                await asyncio.gather(control_task, outgoing_task, return_exceptions=True)
 
-            for completed in done:
+            for completed in (control_task, outgoing_task):
+                if completed not in done:
+                    continue
                 item = completed.result()
                 if item is None:
                     continue
                 if isinstance(item, str):
                     await ws.send_text(item)
-                elif isinstance(item, bytes):
-                    await ws.send_bytes(item)
+                elif isinstance(item, tuple) and item[0] == ctx.generation_id:
+                    await ws.send_bytes(item[1])
     except WebSocketDisconnect:
         ctx.active = False
     except asyncio.CancelledError:
@@ -1420,6 +1453,11 @@ async def interview_ws(ws: WebSocket) -> None:
             return_when=asyncio.FIRST_COMPLETED,
         )
         ctx.active = False
+        # A producer may finish before the WebSocket writer sees the last
+        # turn_state. Flush that writer before closing, bounded for slow peers.
+        writer = tasks[-1]
+        if sm.current_state == InterviewState.completed and not writer.done():
+            await asyncio.wait([writer], timeout=1.0)
 
     except asyncio.CancelledError:
         ctx.active = False
@@ -1435,6 +1473,8 @@ async def interview_ws(ws: WebSocket) -> None:
         for t in tasks:
             if not t.done():
                 t.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
         _persist_to_store(ctx)
         try:
             await ws.send_text(MetricsMessage(data=ctx.metrics.summary()).to_json())

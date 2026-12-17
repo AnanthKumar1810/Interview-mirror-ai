@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Screening | InterviewMirror</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      max-width: 780px;
+      padding: 5vh 20px;
+      font: 16px/1.55 system-ui;
+      color: #162c3f;
+      background: #f2f6f8;
+    }
+    header {
+      font-weight: 750;
+      color: #126460;
+      letter-spacing: 0.12em;
+      font-size: 13px;
+    }
+    h1 {
+      font-size: clamp(28px, 5vw, 42px);
+      line-height: 1.12;
+      margin: 12px 0;
+    }
+    section {
+      background: white;
+      border: 1px solid #d7e2e6;
+      border-radius: 18px;
+      padding: 22px;
+      margin-top: 18px;
+    }
+    h2 {
+      font-size: 20px;
+      margin: 0 0 12px;
+    }
+    input:not([type="checkbox"]),
+    select,
+    textarea {
+      display: block;
+      width: 100%;
+      padding: 11px;
+      border: 1px solid #9cb5bb;
+      border-radius: 8px;
+      margin: 5px 0 14px;
+      font: inherit;
+      background: white;
+    }
+    button {
+      font: inherit;
+      font-weight: 600;
+      background: #096760;
+      color: white;
+      border: 0;
+      padding: 10px 15px;
+      border-radius: 9px;
+      margin: 8px 5px 0 0;
+      cursor: pointer;
+    }
+    button.alt {
+      background: #e6efef;
+      color: #184847;
+    }
+    button.danger {
+      background: white;
+      color: #962d38;
+    }
+    button:disabled {
+      opacity: 0.55;
+    }
+    label {
+      display: block;
+      font-weight: 550;
+    }
+    p,
+    small {
+      color: #465a68;
+    }
+    #notice {
+      position: sticky;
+      top: 6px;
+      background: #fff3cd;
+      color: #533e06;
+      border-radius: 8px;
+      padding: 10px;
+    }
+    #notice:empty {
+      display: none;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: #f3f8f9;
+      padding: 12px;
+      border-radius: 9px;
+    }
+  </style>
+  <header>INTERVIEWMIRROR / SCREENING</header>
+  <h1>Review your interview details</h1>
+  <p>
+    Choose what to remember, confirm a time and review any export before
+    sharing.
+  </p>
+  <p id="notice" role="status"></p>
+  <section id="login">
+    <h2>Account access</h2>
+    <form id="credentials">
+      <label
+        >Email<input id="email" type="email" autocomplete="username" required
+      /></label>
+      <label
+        >Password<input
+          id="password"
+          type="password"
+          autocomplete="current-password"
+          minlength="12"
+          required
+      /></label>
+      <button value="login">Sign in</button
+      ><button value="register" class="alt">Create account</button>
+    </form>
+  </section>
+  <main hidden id="desk">
+    <button class="alt" id="refresh">Refresh</button
+    ><button class="alt" id="exit">Sign out</button>
+    <section>
+      <h2>1. Choose an interview</h2>
+      <label>Answered sessions<select id="sessions"></select></label>
+      <details>
+        <summary>Start a voice interview</summary>
+        <label
+          >Language<select id="language">
+            <option value="en-IN">English</option>
+            <option value="hi-IN">Hindi</option>
+            <option value="te-IN">Telugu</option>
+          </select></label
+        >
+        <label
+          ><input type="checkbox" id="audioConsent" /> Allow microphone audio
+          and questions to be processed by Gnani. Transcripts are stored in
+          interview history. Provider usage may cost credits.</label
+        >
+        <button id="speak">Start microphone</button
+        ><button hidden id="end">End voice session</button>
+        <p id="voiceState" role="status"></p>
+        <p id="heard"></p>
+      </details>
+      <details>
+        <summary>Try a new typed screening</summary>
+        <p id="prompt"></p>
+        <button id="start">Start a session</button>
+        <div hidden id="answerBox">
+          <label>Your answer<textarea id="answer" rows="3"></textarea></label>
+          <button id="submit">Save answer in interview history</button>
+        </div>
+      </details>
+    </section>
+    <section>
+      <h2>2. Remember preferences</h2>
+      <p id="follow"></p>
+      <label
+        >Availability, including time zone<input
+          id="availability"
+          maxlength="120"
+          placeholder="Weekdays after 6 pm IST"
+      /></label>
+      <label
+        ><input type="checkbox" id="consent" /> Save availability and skill
+        mentions separately for up to 30 days. Updating replaces the previous
+        details.</label
+      >
+      <button id="save">Save screening</button>
+    </section>
+    <section hidden id="review">
+      <h2>3. Review and schedule</h2>
+      <p id="summary"></p>
+      <small
+        >Skill mentions are automatic and may include skills you said you do not
+        have.</small
+      >
+      <label
+        >Available times in your time zone<select id="slots"></select
+      ></label>
+      <button id="book">Confirm or replace booking</button>
+      <button id="calendar" class="alt">Download calendar file</button>
+      <details>
+        <summary>Review CRM export</summary>
+        <pre id="preview"></pre>
+        <button id="export">Send this version to the configured CRM</button>
+      </details>
+      <button id="forget" class="danger">
+        Delete screening and release time
+      </button>
+    </section>
+  </main>
+  <script src="/realtime-client.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      base = "/api/screening";
+    let token = "",
+      record = null,
+      current;
+    async function api(path, data, method = data ? "POST" : "GET") {
+      const response = await fetch(path, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+        },
+        body: data ? JSON.stringify(data) : undefined,
+      });
+      if (path.endsWith(".ics") && response.ok) return response.blob();
+      const body = await response.json();
+      if (!response.ok)
+        throw Object.assign(
+          new Error(
+            typeof body.detail === "string"
+              ? body.detail
+              : "Check your entries.",
+          ),
+          { status: response.status },
+        );
+      return body;
+    }
+    async function run(fn) {
+      $("notice").textContent = "";
+      const buttons = document.querySelectorAll("button");
+      buttons.forEach((b) => (b.disabled = true));
+      try {
+        await fn();
+      } catch (e) {
+        $("notice").textContent = e.message;
+      } finally {
+        buttons.forEach((b) => (b.disabled = false));
+      }
+    }
+    function on(id, fn) {
+      $(id).onclick = () => run(fn);
+    }
+    let voice;
+    on("speak", async () => {
+      if (!$("audioConsent").checked)
+        throw Error("Confirm microphone consent first.");
+      if (voice) return;
+      const client = new window.RealtimeInterviewClient();
+      voice = client;
+      function clear() {
+        if (voice !== client) return;
+        voice = null;
+        $("end").hidden = true;
+        $("speak").hidden = false;
+        $("audioConsent").checked = false;
+        $("voiceState").textContent = "Voice session ended.";
+      }
+      client.addEventListener("turn_state", (e) => {
+        $("voiceState").dataset.question = e.detail.question_number;
+        $("voiceState").textContent =
+          e.detail.state + " · " + e.detail.question;
+      });
+      client.addEventListener("transcript", (e) => {
+        $("heard").textContent = e.detail.text;
+      });
+      client.addEventListener("error", (e) => {
+        $("notice").textContent = e.detail.message;
+      });
+      client.addEventListener("disconnected", () => {
+        clear();
+        refresh().catch((e) => {
+          $("notice").textContent = e.message;
+        });
+      });
+      try {
+        client.preparePlayback();
+        if (!(await api("/api/status")).gnani_live)
+          throw Error(
+            "Gnani credentials are missing. Use typed screening instead.",
+          );
+        await client.connect({
+          token,
+          consent: true,
+          track: "software",
+          language: $("language").value,
+          require_streaming: true,
+          endpointing_policy: "adaptive",
+        });
+        await client.startCapture();
+        if (voice === client) {
+          $("end").hidden = false;
+          $("speak").hidden = true;
+        }
+      } catch (e) {
+        client.disconnect();
+        clear();
+        throw e;
+      }
+    });
+    on("end", () => {
+      voice?.endInterview();
+    });
+    window.addEventListener("pagehide", () => voice?.disconnect());
+    async function refresh() {
+      const { sessions } = await api("/api/my/sessions");
+      $("sessions").replaceChildren(
+        ...sessions
+          .filter((s) => s.answered)
+          .map(
+            (s) =>
+              new Option(
+                s.track +
+                  " · " +
+                  s.language +
+                  " · " +
+                  new Date(s.modified_at * 1000).toLocaleString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }),
+                s.session_id,
+              ),
+          ),
+      );
+      record = await api(base).catch((e) => {
+        if (e.status === 404) return null;
+        throw e;
+      });
+      $("consent").checked = false;
+      $("availability").value = record?.availability || "";
+      $("follow").textContent = record?.follow_up || "When are you available?";
+      $("review").hidden = !record;
+      $("preview").textContent = "";
+      $("summary").textContent = "";
+      if (!record) return;
+      const { available_slots, ...payload } = record;
+      $("summary").textContent = record.summary;
+      $("preview").textContent = JSON.stringify(payload, null, 2);
+      $("calendar").hidden = !record.slot;
+      $("slots").replaceChildren(
+        ...available_slots.map(
+          (s) =>
+            new Option(
+              new Date(s).toLocaleString(undefined, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              }),
+              s,
+            ),
+        ),
+      );
+      $("book").hidden = !available_slots.length;
+      if (!available_slots.length)
+        $("slots").add(new Option("No published times available", ""));
+    }
+    $("credentials").onsubmit = (e) => {
+      e.preventDefault();
+      const mode = e.submitter?.value ?? "login";
+      run(async () => {
+        if (!(await api("/api/status")).auth_required)
+          throw Error(
+            "Enable IM_AUTH_REQUIRED and configure IM_JWT_SECRET before using screening.",
+          );
+        const auth = await api("/api/auth/" + mode, {
+          email: $("email").value,
+          password: $("password").value,
+        });
+        token = auth.access_token;
+        $("password").value = "";
+        $("login").hidden = true;
+        $("desk").hidden = false;
+        await refresh();
+      });
+    };
+    on("refresh", refresh);
+    on("exit", async () => {
+      try {
+        await api("/api/auth/logout", {});
+      } finally {
+        token = "";
+        location.reload();
+      }
+    });
+    on("start", async () => {
+      current = await api("/api/session", { track: "software" });
+      $("prompt").textContent = current.question;
+      $("answerBox").hidden = false;
+      $("start").hidden = true;
+    });
+    on("submit", async () => {
+      await api("/api/answer", {
+        session_id: current.session_id,
+        text: $("answer").value,
+      });
+      $("answerBox").hidden = true;
+      $("answer").value = "";
+      $("start").hidden = false;
+      $("prompt").textContent = "Answer saved.";
+      await refresh();
+      $("sessions").value = current.session_id;
+    });
+    on("save", async () => {
+      if (!$("sessions").value || !$("consent").checked)
+        throw Error("Choose an answered session and confirm consent.");
+      await api(base, {
+        consent: true,
+        session_id: $("sessions").value,
+        availability: $("availability").value,
+        version: record?.version || 0,
+      });
+      await refresh();
+    });
+    on("book", async () => {
+      if (
+        confirm(
+          "Book " +
+            $("slots").selectedOptions[0].text +
+            " and replace any previous booking?",
+        )
+      ) {
+        await api(base + "/book", {
+          consent: true,
+          version: record.version,
+          slot: $("slots").value,
+        });
+        await refresh();
+      }
+    });
+    on("calendar", async () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await api(base + "/calendar.ics"));
+      a.download = "interview.ics";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    on("export", async () => {
+      if (
+        confirm("Share the displayed details with the configured external CRM?")
+      ) {
+        await api(base + "/crm", { consent: true, version: record.version });
+        $("notice").textContent = "CRM confirmed delivery.";
+      }
+    });
+    on("forget", async () => {
+      if (
+        confirm(
+          "Delete screening and release any slot? Interview history and copies already sent to the CRM are separate.",
+        )
+      ) {
+        await api(base, null, "DELETE");
+        await refresh();
+      }
+    });
+  </script>
+</html>
