@@ -12,6 +12,7 @@ import os
 import sqlite3
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -103,6 +104,24 @@ class SQLiteStore:
                     PRAGMA user_version = 2;
                     COMMIT;
                 ''')
+
+            # Additive and idempotent on existing v2 stores.
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS screening (
+                    id TEXT PRIMARY KEY,
+                    owner TEXT UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    skills TEXT NOT NULL,
+                    availability TEXT NOT NULL,
+                    expires INTEGER NOT NULL,
+                    version INTEGER NOT NULL DEFAULT 1,
+                    slot TEXT UNIQUE,
+                    call_key TEXT UNIQUE,
+                    call_sid TEXT,
+                    call_step INTEGER DEFAULT 0,
+                    call_until INTEGER,
+                    offered TEXT
+                )
+            """)
 
     def create_user(self, email: str, password_hash: str) -> str:
         user_id = str(uuid.uuid4())
@@ -223,7 +242,7 @@ class SQLiteStore:
                            'completed': len(state['answers']) >= 3,
                            'average_score': round(sum(scores) / len(scores)) if scores else None,
                            'modified_at': row['modified_at'],
-                           'created': state['created']})
+                           'created': state.get('created') or datetime.fromtimestamp(row['created_at'], timezone.utc).isoformat()})
         return result
 
     def revoke_token(self, jti: str, expires_at: int) -> None:

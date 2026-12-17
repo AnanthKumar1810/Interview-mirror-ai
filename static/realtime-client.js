@@ -39,7 +39,10 @@ class RealtimeInterviewClient extends EventTarget {
 
     // Barge-in debouncing & noise floor tracking
     this._noiseFloor = 200.0;
-    this._bargeInConsecutiveFrames = 0;
+    this._speechFrames = [];
+    this._playbackEpoch = 0;
+    this._acceptAudio = false;
+    this._reference = [];
   }
 
   get connected() {
@@ -88,6 +91,7 @@ class RealtimeInterviewClient extends EventTarget {
     const protocol = (typeof window !== 'undefined' && window.location && window.location.protocol === 'https:') ? 'wss' : 'ws';
     const url = `${protocol}://${this._host}/ws/interview?protocol_version=1.0`;
 
+    this._generationId = 0;
     this._ws = new WebSocket(url);
     this._ws.binaryType = 'arraybuffer';
 
@@ -236,7 +240,10 @@ class RealtimeInterviewClient extends EventTarget {
 
       if (type === 'tts_audio_meta') {
         if (typeof msg.generation_id === 'number') {
+          if (msg.generation_id < this._generationId) return;
+          if (msg.generation_id !== this._generationId) this.stopTTS();
           this._generationId = msg.generation_id;
+          this._acceptAudio = true;
         }
         if (Number.isInteger(msg.sample_rate) && msg.sample_rate > 0) {
           this._ttsSampleRate = msg.sample_rate;
@@ -245,6 +252,7 @@ class RealtimeInterviewClient extends EventTarget {
       }
 
       if (type === 'tts_complete' && msg.generation_id === this._generationId) {
+        this._acceptAudio = false;
         this._ttsCompleteGeneration = msg.generation_id;
         this._maybeFinishPlayback();
       }
@@ -263,6 +271,7 @@ class RealtimeInterviewClient extends EventTarget {
 
     } else if (event.data instanceof ArrayBuffer) {
       // Incoming TTS binary audio chunk
+      if (!this._acceptAudio) return;
       this._scheduleTTSChunk(event.data);
       this.dispatchEvent(new CustomEvent('tts_audio', { detail: { data: event.data } }));
     }
@@ -291,8 +300,9 @@ class RealtimeInterviewClient extends EventTarget {
       bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45;
 
     if (isWav) {
+      const epoch = this._playbackEpoch;
       ctx.decodeAudioData(arrayBuffer.slice(0)).then((decoded) => {
-        this._queueAudioBuffer(decoded);
+        if (epoch === this._playbackEpoch) this._queueAudioBuffer(decoded);
       }).catch(() => {});
     } else {
       // 24kHz or 16kHz mono 16-bit signed PCM
@@ -319,6 +329,7 @@ class RealtimeInterviewClient extends EventTarget {
     const now = ctx.currentTime;
     const startAt = Math.max(now, this._ttsNextTime);
     source.start(startAt);
+    this._reference.push({startAt, audioBuffer});
     this._ttsNextTime = startAt + audioBuffer.duration;
 
     // Send playback_start notification if transition from silent to speaking
@@ -345,6 +356,8 @@ class RealtimeInterviewClient extends EventTarget {
     if (this._isSpeaking && this._ttsSources.length === 0 &&
         this._ttsCompleteGeneration === this._generationId) {
       this._isSpeaking = false;
+      this._speechFrames = [];
+      this._reference = [];
       this._send({
         type: 'playback_stop',
         generation_id: this._generationId,
@@ -354,6 +367,10 @@ class RealtimeInterviewClient extends EventTarget {
   }
 
   stopTTS() {
+    this._playbackEpoch++;
+    this._acceptAudio = false;
+    this._speechFrames = [];
+    this._reference = [];
     const wasSpeaking = this._isSpeaking;
     this._isSpeaking = false;
     this._ttsCompleteGeneration = -1;
@@ -417,38 +434,59 @@ class RealtimeInterviewClient extends EventTarget {
       if (event.data && event.data.type === 'audio' && event.data.buffer) {
         const buf = event.data.buffer;
 
-        // Compute RMS frame energy
-        let sumSq = 0;
-        for (let i = 0; i < buf.length; i++) {
-          const s = buf[i];
-          sumSq += s * s;
-        }
-        const rms = Math.sqrt(sumSq / buf.length);
-
-        // Update adaptive background noise floor estimation
-        this._noiseFloor = 0.95 * this._noiseFloor + 0.05 * Math.min(rms, 1000.0);
-
-        // If coach is actively speaking, evaluate debounced barge-in
-        if (this._isSpeaking) {
-          // Dynamic threshold: higher than background noise floor + margin
-          const threshold = Math.max(1400.0, this._noiseFloor * 3.2);
-          if (rms > threshold) {
-            this._bargeInConsecutiveFrames++;
-            // Require 3 consecutive frames (~96ms) to eliminate acoustic echo / click transients
-            if (this._bargeInConsecutiveFrames >= 3) {
-              this._bargeInConsecutiveFrames = 0;
-              this.bargeIn();
-            }
-          } else {
-            this._bargeInConsecutiveFrames = 0;
-          }
-        } else {
-          this._bargeInConsecutiveFrames = 0;
-        }
-
-        this.sendAudio(event.data.buffer);
+        this._captureFrame(buf);
       }
     };
+  }
+
+  // Secondary guard after browser AEC. Compare the microphone with the
+  // scheduled output at candidate acoustic delays, never with future audio.
+  _likelyEcho(frame) {
+    if (!this._ttsCtx) return false;
+    const now = this._ttsCtx.currentTime;
+    this._reference = this._reference.filter(
+      ({startAt, audioBuffer}) => startAt + audioBuffer.duration >= now - 0.24
+    );
+    for (const {startAt, audioBuffer} of this._reference) {
+      if (startAt > now) break;
+      const samples = audioBuffer.getChannelData(0);
+      const rate = audioBuffer.sampleRate;
+      for (let lag = 0; lag <= 200; lag += 2) {
+        const offset = Math.round((now - startAt - 0.032 - lag / 1000) * rate);
+        let cross = 0, mic = 0, out = 0, count = 0;
+        for (let i = 0; i < frame.length; i += 4) {
+          const v = samples[offset + Math.round(i * rate / 16000)];
+          if (v === undefined) continue;
+          count++;
+          cross += v * frame[i];
+          mic += frame[i] ** 2;
+          out += v ** 2;
+        }
+        if (count >= 64 && cross ** 2 > 0.72 * mic * out) return true;
+      }
+    }
+    return false;
+  }
+
+  _captureFrame(frame) {
+    const rms = Math.sqrt(frame.reduce((sum, v) => sum + v * v, 0) / frame.length);
+    if (!this._isSpeaking) {
+      this._speechFrames = [];
+      this._noiseFloor = 0.95 * this._noiseFloor + 0.05 * Math.min(rms, 1000);
+      this.sendAudio(frame);
+      return;
+    }
+    if (rms <= Math.max(1400, this._noiseFloor * 3.2) || this._likelyEcho(frame)) {
+      this._speechFrames = [];
+      return;
+    }
+    // Keep the beginning of the utterance until the server sees barge_in.
+    this._speechFrames.push(frame.slice());
+    if (this._speechFrames.length === 3) {
+      const onset = this._speechFrames;
+      this.bargeIn();
+      for (const pcm of onset) this.sendAudio(pcm);
+    }
   }
 
   async stopCapture() {

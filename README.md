@@ -99,3 +99,7 @@ Live speech uses Gnani. The optional browser speech demo may send audio to your 
 ## More
 
 [Setup and testing](GUIDE.md) · [Voice architecture](docs/ARCHITECTURE.md) · [First-answer debugging](docs/LIVE_TURN_FIX_2026-11-14.md) · [RTC experiments](docs/RTC_TURN_TAKING_LAB.md) · [Changelog](docs/IMPLEMENTATION_CHANGELOG.md) · [Commit history](https://github.com/AnanthKumar1810/Interview-mirror-ai/commits/main/)
+
+## Voice and screening
+
+[Run the authenticated screening workbench](docs/VOICE_SCREENING.md) · [Measure real-device turn latency and recognition](eval_harness/device_benchmark/README.md)

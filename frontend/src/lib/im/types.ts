@@ -78,6 +78,7 @@ export interface SetupDraft {
   highlights: string;
   useGemini?: boolean;
   compareNoiseEnhancement?: boolean;
+  pausePolicy?: "adaptive" | "two_stage" | "fixed";
   voiceTransport?: "websocket" | "livekit";
 }
 
